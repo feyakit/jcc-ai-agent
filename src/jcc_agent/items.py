@@ -172,31 +172,69 @@ class ItemPlanAction:
     reason: str = ""
 
 
-def normalize_item(name: str) -> str:
+def normalize_item(name: str, extra_aliases: dict[str, str] | None = None) -> str:
     clean = name.strip()
+    if extra_aliases and clean in extra_aliases:
+        clean = extra_aliases[clean]
     return ITEM_ALIASES.get(clean, clean)
 
 
-def is_component(name: str) -> bool:
-    return normalize_item(name) in _BASE_SET
+def is_component(name: str, extra_aliases: dict[str, str] | None = None) -> bool:
+    return normalize_item(name, extra_aliases) in _BASE_SET
 
 
-def is_completed(name: str) -> bool:
-    return normalize_item(name) in COMPLETED_ITEMS
+def is_completed(
+    name: str,
+    extra_aliases: dict[str, str] | None = None,
+    extra_recipes: dict[tuple[str, str], str] | None = None,
+) -> bool:
+    norm = normalize_item(name, extra_aliases)
+    if norm in COMPLETED_ITEMS:
+        return True
+    if extra_recipes and norm in extra_recipes.values():
+        return True
+    return False
 
 
-def craft_result(comp_a: str, comp_b: str) -> str | None:
-    a, b = normalize_item(comp_a), normalize_item(comp_b)
-    return RECIPES.get(_pair_key(a, b))
+def craft_result(
+    comp_a: str,
+    comp_b: str,
+    extra_aliases: dict[str, str] | None = None,
+    extra_recipes: dict[tuple[str, str], str] | None = None,
+) -> str | None:
+    a = normalize_item(comp_a, extra_aliases)
+    b = normalize_item(comp_b, extra_aliases)
+    pair = _pair_key(a, b)
+    if extra_recipes:
+        for (ra, rb), res in extra_recipes.items():
+            if _pair_key(normalize_item(ra, extra_aliases), normalize_item(rb, extra_aliases)) == pair:
+                return normalize_item(res, extra_aliases)
+    return RECIPES.get(pair)
 
 
-def recipe_for(completed_item: str) -> tuple[str, str] | None:
-    return REVERSE_RECIPES.get(normalize_item(completed_item))
+def recipe_for(
+    completed_item: str,
+    extra_aliases: dict[str, str] | None = None,
+    extra_recipes: dict[tuple[str, str], str] | None = None,
+) -> tuple[str, str] | None:
+    norm = normalize_item(completed_item, extra_aliases)
+    if extra_recipes:
+        for (ra, rb), res in extra_recipes.items():
+            if normalize_item(res, extra_aliases) == norm:
+                return _pair_key(
+                    normalize_item(ra, extra_aliases),
+                    normalize_item(rb, extra_aliases),
+                )
+    return REVERSE_RECIPES.get(norm)
 
 
-def all_craftable(components: list[str]) -> list[tuple[str, str, str]]:
+def all_craftable(
+    components: list[str],
+    extra_aliases: dict[str, str] | None = None,
+    extra_recipes: dict[tuple[str, str], str] | None = None,
+) -> list[tuple[str, str, str]]:
     """Return unique (comp_a, comp_b, completed_item) triples craftable from components."""
-    norm = [normalize_item(c) for c in components if is_component(c)]
+    norm = [normalize_item(c, extra_aliases) for c in components if is_component(c, extra_aliases)]
     counts = Counter(norm)
     out: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str]] = set()
@@ -208,7 +246,7 @@ def all_craftable(components: list[str]) -> list[tuple[str, str, str]]:
             pair = _pair_key(a, b)
             if pair in seen:
                 continue
-            res = RECIPES.get(pair)
+            res = craft_result(a, b, extra_aliases=extra_aliases, extra_recipes=extra_recipes)
             if res:
                 seen.add(pair)
                 out.append((a, b, res))
@@ -221,19 +259,20 @@ def _score_equip(
     already_equipped: list[str],
     on_board: bool,
     allow_slam: bool,
+    extra_aliases: dict[str, str] | None = None,
 ) -> tuple[float, str]:
     """Score equipping `item_name` onto `plan` (>0 means valid recommendation)."""
     if len(already_equipped) >= 3:
         return 0.0, ""
-    norm_item = normalize_item(item_name)
-    norm_eq = [normalize_item(x) for x in already_equipped]
+    norm_item = normalize_item(item_name, extra_aliases)
+    norm_eq = [normalize_item(x, extra_aliases) for x in already_equipped]
     if norm_item in UNIQUE_ITEMS and norm_item in norm_eq:
         return 0.0, ""
     if norm_item == "窃贼手套" and len(already_equipped) > 0:
         return 0.0, ""
 
     # Count how many copies of this BIS item the unit still needs.
-    wanted = Counter(normalize_item(x) for x in plan.items)
+    wanted = Counter(normalize_item(x, extra_aliases) for x in plan.items)
     for eq in norm_eq:
         if wanted[eq] > 0:
             wanted[eq] -= 1
@@ -266,6 +305,11 @@ def plan_items(
     stage: int | None = None,
     hp: int | None = None,
     allow_slam: bool | None = None,
+    slam_component_limit: int = 6,
+    slam_from_stage: int = 4,
+    roll_below_hp: int | None = None,
+    extra_aliases: dict[str, str] | None = None,
+    extra_recipes: dict[tuple[str, str], str] | None = None,
 ) -> list[ItemPlanAction]:
     """Plan optimal item equips and component crafts for the current board and comp."""
     board_set = {u for u in board_units if u}
@@ -285,16 +329,17 @@ def plan_items(
     for idx, raw in enumerate(item_bench):
         if not raw:
             continue
-        norm = normalize_item(raw)
+        norm = normalize_item(raw, extra_aliases)
         if norm in _BASE_SET:
             comp_slots.append((idx, norm))
         else:
             completed_slots.append((idx, norm))
 
     if allow_slam is None:
-        desperate = hp is not None and hp <= comp.roll_below_hp
-        late = stage is not None and stage >= 4
-        overflow = len(comp_slots) >= 6
+        hp_thresh = roll_below_hp if roll_below_hp is not None else comp.roll_below_hp
+        desperate = hp is not None and hp <= hp_thresh
+        late = stage is not None and stage >= slam_from_stage
+        overflow = len(comp_slots) >= slam_component_limit
         allow_slam = desperate or late or overflow
 
     eq_map: dict[str, list[str]] = {
@@ -310,7 +355,8 @@ def plan_items(
         for pos_idx, (slot, item_name) in enumerate(remaining_completed):
             for plan, on_board in unit_plans:
                 sc, reason = _score_equip(
-                    item_name, plan, eq_map[plan.name], on_board, allow_slam=True
+                    item_name, plan, eq_map[plan.name], on_board,
+                    allow_slam=True, extra_aliases=extra_aliases,
                 )
                 if sc > 0 and (best is None or sc > best[0]):
                     best = (sc, pos_idx, item_name, plan.name, reason)
@@ -333,19 +379,17 @@ def plan_items(
         return actions
 
     # 2. Exact branch-and-bound over base component pairs to maximize total craft value.
-    # Group slots by component name to avoid exploring symmetric permutations.
     slots_by_comp: dict[str, list[int]] = {}
     for slot, cname in comp_slots:
         slots_by_comp.setdefault(cname, []).append(slot)
     comp_names = sorted(slots_by_comp.keys())
     init_counts = tuple(len(slots_by_comp[c]) for c in comp_names)
 
-    # Pre-enumerate craftable pairs among present component types.
     pair_options: list[tuple[int, int, str]] = []
     for i, a in enumerate(comp_names):
         for j in range(i, len(comp_names)):
             b = comp_names[j]
-            res = craft_result(a, b)
+            res = craft_result(a, b, extra_aliases=extra_aliases, extra_recipes=extra_recipes)
             if res:
                 pair_options.append((i, j, res))
 
@@ -366,7 +410,6 @@ def plan_items(
         rem_components = sum(counts)
         if rem_components < 2:
             return
-        # Upper-bound pruning: each remaining pair can score at most ~180.
         if cur_score + (rem_components // 2) * 185.0 <= best_total:
             return
 
@@ -379,11 +422,11 @@ def plan_items(
                 if counts[i] < 1 or counts[j] < 1:
                     continue
 
-            # Find top valid target units for this crafted item.
             targets: list[tuple[float, str, str]] = []
             for plan, on_board in unit_plans:
                 sc, reason = _score_equip(
-                    item_name, plan, eq_map[plan.name], on_board, allow_slam=allow_slam
+                    item_name, plan, eq_map[plan.name], on_board,
+                    allow_slam=allow_slam, extra_aliases=extra_aliases,
                 )
                 if sc > 0:
                     targets.append((sc, plan.name, reason))
@@ -391,7 +434,6 @@ def plan_items(
                 continue
             targets.sort(key=lambda t: -t[0])
 
-            # Branch on the best 2 distinct targets (keeps search sub-millisecond).
             for sc, target_name, reason in targets[:2]:
                 counts[i] -= 1
                 counts[j] -= 1
@@ -405,7 +447,6 @@ def plan_items(
 
     _search(list(init_counts), 0, 0.0, [])
 
-    # Materialize concrete item_bench slot indices for the winning craft plan.
     slot_queues = {c: list(s) for c, s in slots_by_comp.items()}
     for i, j, item_name, target_name, sc, reason in best_plan:
         slot_a = slot_queues[comp_names[i]].pop(0)
@@ -427,23 +468,32 @@ def missing_components(
     item_bench: list[str | None],
     comp: CompConfig,
     equipped: dict[str, list[str]] | None = None,
+    extra_aliases: dict[str, str] | None = None,
+    extra_recipes: dict[tuple[str, str], str] | None = None,
 ) -> list[tuple[str, int]]:
     """Rank base components by how urgently they complete remaining comp BIS items.
 
     Useful for carousel (选秀) and component anvil selection.
     """
-    have = Counter(normalize_item(x) for x in item_bench if x and is_component(x))
+    have = Counter(
+        normalize_item(x, extra_aliases)
+        for x in item_bench
+        if x and is_component(x, extra_aliases)
+    )
     need: Counter[str] = Counter()
 
     for plan in comp.units:
         weight = 3 if plan.core else 1
-        already = Counter(normalize_item(x) for x in (equipped or {}).get(plan.name, []))
+        already = Counter(
+            normalize_item(x, extra_aliases)
+            for x in (equipped or {}).get(plan.name, [])
+        )
         for raw_item in plan.items:
-            norm = normalize_item(raw_item)
+            norm = normalize_item(raw_item, extra_aliases)
             if already[norm] > 0:
                 already[norm] -= 1
                 continue
-            pair = recipe_for(norm)
+            pair = recipe_for(norm, extra_aliases=extra_aliases, extra_recipes=extra_recipes)
             if not pair:
                 continue
             a, b = pair
@@ -453,7 +503,6 @@ def missing_components(
                     need[a] += weight * (2 if have[a] == 1 else 1)
             else:
                 if have[a] > 0 and have[b] == 0:
-                    # Completes an item immediately!
                     need[b] += weight * 2
                 elif have[b] > 0 and have[a] == 0:
                     need[a] += weight * 2
@@ -462,3 +511,4 @@ def missing_components(
                     need[b] += weight
 
     return sorted(need.items(), key=lambda kv: (-kv[1], kv[0]))
+

@@ -17,6 +17,7 @@ from . import capture as cap
 from .config import CompConfig
 from .decision import Action, decide
 from .executor import Executor
+from .profiles import ModeProfile, SeasonProfile, get_mode, get_season
 from .recognition import TemplateLibrary, board_cells, recognize_slots
 from .regions import Region, board_cell_center_px
 from .scouting import ScoutTracker, recognize_board, scout_lobby_targets
@@ -30,6 +31,7 @@ def read_state(
     use_ocr: bool = True,
     read_board: bool = False,
     item_lib: TemplateLibrary | None = None,
+    max_hp: int = 100,
 ) -> GameState:
     state = GameState()
     if use_ocr:
@@ -40,7 +42,7 @@ def read_state(
         if "level" in regions:
             state.level = ocr.read_int(regions["level"].crop(frame), min_val=1, max_val=10)
         if "hp" in regions:
-            state.hp = ocr.read_int(regions["hp"].crop(frame), min_val=0, max_val=100)
+            state.hp = ocr.read_int(regions["hp"].crop(frame), min_val=0, max_val=max_hp)
         if "round" in regions:
             state.round_text = ocr.read_round(regions["round"].crop(frame))
     state.shop = recognize_slots(frame, regions, "shop", 5, lib)
@@ -139,14 +141,20 @@ def scout_sweep(
     comp: CompConfig | None = None,
     round_text: str = "",
     settle_s: float = 0.35,
-    max_opponents: int = 7,
+    max_opponents: int | None = None,
+    mode_profile: ModeProfile | None = None,
 ) -> dict:
     """Tap through opponent sidebar portraits, recognize boards, and return lobby report."""
     board_reg = regions.get("board")
     if board_reg is None:
         return tracker.lobby_report(comp)
+    opp_count = (
+        max_opponents
+        if max_opponents is not None
+        else (mode_profile.opponent_count if mode_profile is not None else 7)
+    )
     initial = source.grab()
-    targets = scout_lobby_targets(initial, regions, count=max_opponents)
+    targets = scout_lobby_targets(initial, regions, count=opp_count)
     for opp_id, (x, y) in targets:
         executor.tap(x, y)
         if settle_s > 0:
@@ -171,10 +179,16 @@ def run(
     templates_dir: str | Path = "calibration/templates",
     item_templates_dir: str | Path = "calibration/item_templates",
     read_board: bool = False,
+    game_mode: str = "standard",
+    season: str = "current",
+    mode_profile: ModeProfile | None = None,
+    season_profile: SeasonProfile | None = None,
     max_errors: int = 5,
 ) -> int:
     if mode not in ("hint", "custom"):
         raise ValueError(f"unknown mode {mode!r}")
+    m_prof = mode_profile or get_mode(game_mode)
+    s_prof = season_profile or get_season(season)
     lib = TemplateLibrary(templates_dir)
     item_lib = TemplateLibrary(item_templates_dir)
     executor = Executor(serial=serial, dry_run=not (mode == "custom" and live))
@@ -204,17 +218,21 @@ def run(
                     frame, regions, lib,
                     read_board=read_board,
                     item_lib=item_lib if len(item_lib) > 0 else None,
+                    max_hp=m_prof.max_hp,
                 )
-                actions = decide(state, comp)
+                actions = decide(state, comp, mode=m_prof, season=s_prof)
                 elapsed = time.perf_counter() - t0
                 ms = elapsed * 1000
-                print(f"[{i}] gold={state.gold} lv={state.level} hp={state.hp} "
-                      f"round={state.round_text!r} shop={state.shop} "
-                      f"-> {[(a.kind, a.slot, a.reason) for a in actions]} {ms:.0f}ms")
+                print(f"[{i}] ({m_prof.name}/{s_prof.season_id}) gold={state.gold} "
+                      f"lv={state.level} hp={state.hp} round={state.round_text!r} "
+                      f"shop={state.shop} -> {[(a.kind, a.slot, a.reason) for a in actions]} "
+                      f"{ms:.0f}ms")
                 if replay:
                     replay.write(json.dumps(
                         {"ts": time.time(), "ms": round(ms, 1),
                          "backend": src.backend,
+                         "game_mode": m_prof.name,
+                         "season": s_prof.season_id,
                          "state": asdict(state),
                          "actions": [asdict(a) for a in actions]},
                         ensure_ascii=False) + "\n")
@@ -230,5 +248,6 @@ def run(
         if replay:
             replay.close()
     return 0
+
 
 

@@ -4,10 +4,11 @@
 手机（横屏对局）
   │ USB / ADB
   ▼
+profiles.py     多模式（常规/狂暴/恭喜发财/双人）+ 多赛季（当前/返场）规则与资源目录隔离
 capture.py      取帧：FrameSource 统一接口（scrcpy/screenrecord+ffmpeg 视频流、raw、PNG）
   ▼
-regions.py      归一化区域标定（金币/等级/血量/回合/商店/备战席/装备区/对手栏/棋盘/按钮）
-ocr.py          RapidOCR 读数字字段（小图放大预处理 + 范围校验）
+regions.py      归一化区域标定（支持默认→全局→赛季→模式逐层覆盖）
+ocr.py          RapidOCR 读数字字段（小图放大预处理 + 模式血量范围校验）
 recognition.py  BGR 彩色/多变体模板匹配认商店/备战席/装备/棋盘
 scouting.py     对手 4x7 棋盘识别、镜像站位、对阵保护池与同行统计
   ▼

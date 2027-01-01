@@ -31,6 +31,7 @@ ChatGPT Skydive（通用 GUI Agent 连手机实测第二名）。本项目走本
 | scrcpy 低延迟取帧 | ✅ `scrcpy` / `screenrecord` + `ffmpeg` 零堆积视频流，`--backend auto` |
 | 对手棋盘侦察 | ✅ 4×7 识别、镜像站位、对阵保护与同行统计，`scout` |
 | 装备合成与上装 | ✅ 36 件成装配方、分支定界最优合装、3 装备/唯一件约束与选秀优先级，`items` |
+| 多模式与多赛季系统 | ✅ 常规/狂暴/恭喜发财/双人 + 当前/返场赛季模板与装备别名隔离，`profile` |
 
 ## 快速开始（macOS）
 
@@ -55,6 +56,29 @@ bash scripts/setup_macos.sh           # 建 venv、装依赖、跑 doctor
 ```
 
 Windows：`scripts/setup_windows.ps1`，命令把 `.venv/bin/` 换成 `.venv\Scripts\`。
+
+## 多模式与多赛季支持
+
+支持**玩法模式（`--game-mode`）**与**赛季卡池（`--season`）**正交组合：
+
+- **内置玩法模式**：`standard`（常规）、`hyper_roll`（狂暴：20 血/无利息/禁买经验/积极搜牌）、`fortunes_favor`（恭喜发财：速 9/10 人口 + 4 散件积极合装防爆格）、`double_up`（双人：6 对手侦察 + 1 血兜底阈值）。
+- **内置赛季配置**：`current`（当前主赛季）、`return_fuxing`（返场·天选福星）、`return_s6`（返场·双城之战）、`return_s9`（返场·符文大陆传奇），各自隔离棋子/装备模板库、阵容配置与旧赛季装备别名；坐标采用逐层覆盖（默认 → 全局标定 → 赛季覆盖 → 模式覆盖）。
+
+```bash
+# 查看所有模式与赛季配置 / 检查组合生效路径与规则
+.venv/bin/python -m jcc_agent profile list
+.venv/bin/python -m jcc_agent profile show --game-mode hyper_roll --season return_fuxing
+
+# 为新赛季或返场赛季一键创建独立目录（profiles/seasons/<id>/）
+.venv/bin/python -m jcc_agent profile init-season s14_cyber --label "S14 赛博之城"
+# 为自定义娱乐玩法创建规则配置（profiles/modes/<name>/）
+.venv/bin/python -m jcc_agent profile init-mode my_fun --base fortunes_favor --label "自定义恭喜发财"
+
+# 任意命令均可组合指定 --game-mode 与 --season
+.venv/bin/python -m jcc_agent run --mode hint --game-mode hyper_roll --season current --backend auto
+.venv/bin/python -m jcc_agent run --mode hint --game-mode fortunes_favor --season return_fuxing
+.venv/bin/python -m jcc_agent crop-template shot.png --slot shop_0 --name 亚索 --season return_fuxing
+```
 
 ## 全自动（仅人机/自定义）
 
@@ -110,6 +134,7 @@ export JCC_AI_MODEL=deepseek-v4.1-flash
 - 阵容：`config/comp.example.json`（棋子、核心标记、升人口计划、海克斯关键词），改成你的阵容。
 - 识别区域：`calibration/regions.json`（支持只写部分覆盖键，其余自动回退内置默认值）。
 - 棋子模板：`calibration/templates/<棋子名>.png`（或 `<棋子名>__2.png`、`<棋子名>/*.png` 多变体），从截图裁头像。
+- 模式/赛季隔离：`profiles/seasons/<season>/` 与 `profiles/modes/<mode>/`（用 `profile init-season` / `init-mode` 生成）。
 
 标定步骤见 `docs/CALIBRATION.md`，架构见 `docs/ARCHITECTURE.md`，规划见 `docs/PLAN.md`。
 
