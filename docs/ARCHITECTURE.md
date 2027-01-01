@@ -4,20 +4,22 @@
 手机（横屏对局）
   │ USB / ADB
   ▼
-capture.py      取帧：adb screencap（Phase 1）→ scrcpy 视频流（需要更快时）
+capture.py      取帧：FrameSource 统一接口（scrcpy/screenrecord+ffmpeg 视频流、raw、PNG）
   ▼
-regions.py      归一化区域标定（金币/等级/回合/商店/备战席/棋盘/按钮）
-ocr.py          RapidOCR 读数字字段
-recognition.py  模板匹配认商店/备战席棋子；棋盘切格
+regions.py      归一化区域标定（金币/等级/血量/回合/商店/备战席/装备区/对手栏/棋盘/按钮）
+ocr.py          RapidOCR 读数字字段（小图放大预处理 + 范围校验）
+recognition.py  BGR 彩色/多变体模板匹配认商店/备战席/装备/棋盘
+scouting.py     对手 4x7 棋盘识别、镜像站位、对阵保护池与同行统计
   ▼
 state.py        GameState 局面快照
   ▼
-decision.py     单阵容规则决策：买核心/凑星、阶段升人口、绝境搜牌、海克斯评分
-positioning.py  启发式站位 + 模拟器引导的局部搜索
-simulator.py    简化战斗模拟（索敌/集火/走位，技能装备折算为有效血量/输出）
+items.py        36 件装备配方 + 分支定界最优合装与上装规划 + 选秀散件优先级
+decision.py     单阵容规则决策：买核心/凑星/合装上装/卡利息卖牌/阶段升人口/慢D与绝境搜牌
+positioning.py  启发式站位 + 模拟退火单/多对手期望站位搜索
+simulator.py    odd-r 六边形战斗模拟（无碰撞移动 + 接战快进）
   ▼
-executor.py     ADB 点击/拖拽（人手抖动+随机间隔，默认 dry-run）
-orchestrator.py 主循环：hint 提示模式 / custom 全自动模式 + JSONL 回放日志
+executor.py     ADB 点击/拖拽（边界裁剪+拟人抖动，支持上装/合装拖拽，默认 dry-run）
+orchestrator.py 主循环：hint / custom 双模式 + 对手侦察轮询 + JSONL 回放日志
 ```
 
 ## 模式与边界

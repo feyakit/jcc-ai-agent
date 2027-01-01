@@ -17,6 +17,9 @@ class GameState:
     shop: list[str | None] = field(default_factory=lambda: [None] * 5)
     bench: list[str | None] = field(default_factory=lambda: [None] * 9)
     board: list[str | None] = field(default_factory=list)
+    item_bench: list[str | None] = field(default_factory=lambda: [None] * 10)
+    equipped: dict[str, list[str]] = field(default_factory=dict)
+    board_positions: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     @property
     def stage(self) -> int | None:

@@ -15,9 +15,11 @@ from .state import GameState
 
 @dataclass
 class Action:
-    kind: str            # buy / level_up / refresh / sell / hold / pick_augment
+    kind: str            # buy / level_up / refresh / sell / equip / craft_equip / hold / pick_augment
     slot: int | None = None
     reason: str = ""
+    slot2: int | None = None
+    target: str | None = None
 
 
 def owned_counts(state: GameState) -> dict[str, int]:
@@ -104,18 +106,40 @@ def decide(state: GameState, comp: CompConfig) -> list[Action]:
         else:
             free_bench = max(0, free_bench - 1)
 
-    # 2. Sell an unneeded bench unit when 1 gold shy of an interest breakpoint.
+    # 2. Craft and equip BIS / flexible items when item bench and board units are present.
+    if any(state.item_bench) and (state.board or state.bench):
+        from .items import plan_items
+
+        item_actions = plan_items(
+            item_bench=state.item_bench,
+            comp=comp,
+            board_units=state.board,
+            bench_units=state.bench,
+            equipped=state.equipped,
+            stage=state.stage,
+            hp=state.hp,
+        )
+        for ia in item_actions:
+            actions.append(Action(
+                kind=ia.kind,
+                slot=ia.slot_a,
+                reason=ia.reason,
+                slot2=ia.slot_b,
+                target=ia.target_unit,
+            ))
+
+    # 3. Sell an unneeded bench unit when 1 gold shy of an interest breakpoint.
     if not desperate and 0 < gold < comp.interest_cap and gold % 10 == 9:
         _sell_non_comp_bench(f"hit {(gold + 1) // 10 * 10}g interest")
 
-    # 3. Level according to stage plan, respecting interest unless desperate.
+    # 4. Level according to stage plan, respecting interest unless desperate.
     if state.level is not None and state.level < target_level:
         if gold >= 4 and (desperate or gold - 4 >= keep_floor):
             actions.append(Action("level_up", None,
                                   f"stage {stage} target lv{target_level}"))
             gold -= 4
 
-    # 4. Roll when desperate, slow-rolling at target level above interest cap, or rich & missing core.
+    # 5. Roll when desperate, slow-rolling at target level above interest cap, or rich & missing core.
     missing_core = sorted(n for n in comp.core_names if counts.get(n, 0) == 0)
     at_target_lv = state.level is not None and state.level >= target_level
     if desperate and gold >= 2:

@@ -28,13 +28,15 @@ ChatGPT Skydive（通用 GUI Agent 连手机实测第二名）。本项目走本
 | 金铲铲实时数据 | ✅ dataj.cc 阵容/装备/海克斯同步与缓存 |
 | LLM AI 教练（可选） | ✅ OpenAI 兼容接口，海克斯仲裁/阵容推荐/复盘 |
 | 真实对局标定 | ⏳ 待手机连机截图标定区域与模板 |
-| scrcpy 低延迟取帧 | ⏳ screencap 不够快时再上 |
-| 对手棋盘识别 | ⏳ Phase 3 |
+| scrcpy 低延迟取帧 | ✅ `scrcpy` / `screenrecord` + `ffmpeg` 零堆积视频流，`--backend auto` |
+| 对手棋盘侦察 | ✅ 4×7 识别、镜像站位、对阵保护与同行统计，`scout` |
+| 装备合成与上装 | ✅ 36 件成装配方、分支定界最优合装、3 装备/唯一件约束与选秀优先级，`items` |
 
 ## 快速开始（macOS）
 
 ```bash
 brew install android-platform-tools   # 提供 adb
+brew install scrcpy ffmpeg            # 可选：启用 30–70ms 低延迟视频流
 git clone https://github.com/feyakit/jcc-ai-agent.git
 cd jcc-ai-agent
 bash scripts/setup_macos.sh           # 建 venv、装依赖、跑 doctor
@@ -43,13 +45,13 @@ bash scripts/setup_macos.sh           # 建 venv、装依赖、跑 doctor
 手机开 USB 调试连 Mac（弹窗点允许；Oppo 需选“传输文件”），然后：
 
 ```bash
-.venv/bin/python -m jcc_agent doctor                       # 环境检查
-.venv/bin/python -m jcc_agent benchmark --frames 20        # 取帧速度
+.venv/bin/python -m jcc_agent doctor                                  # 环境与取帧后端检查
+.venv/bin/python -m jcc_agent benchmark --frames 20 --backend auto    # 取帧测速（自动选 scrcpy/raw）
 .venv/bin/python -m jcc_agent capture --out calibration/shot1.png
-.venv/bin/python -m jcc_agent grid calibration/shot1.png   # 核对识别区域
-.venv/bin/python -m jcc_agent watch --rounds 10            # OCR 读数验证
-.venv/bin/python -m jcc_agent demo                         # 离线演示决策+站位搜索
-.venv/bin/python -m jcc_agent run --mode hint              # 提示模式
+.venv/bin/python -m jcc_agent grid calibration/shot1.png              # 核对识别区域
+.venv/bin/python -m jcc_agent watch --rounds 10 --backend auto        # OCR 读数验证
+.venv/bin/python -m jcc_agent demo                                    # 离线演示决策+合装+多对手站位
+.venv/bin/python -m jcc_agent run --mode hint --backend auto          # 提示模式
 ```
 
 Windows：`scripts/setup_windows.ps1`，命令把 `.venv/bin/` 换成 `.venv\Scripts\`。
@@ -73,7 +75,7 @@ Windows：`scripts/setup_windows.ps1`，命令把 `.venv/bin/` 换成 `.venv\Scr
 
 ## AI 在哪（说清）
 
-每回合买牌/升人口/搜牌是**本地规则引擎**，站位是**模拟器搜索**——这两处不用大模型，
+每回合买牌/升人口/搜牌/合装是**本地规则引擎**，站位是**模拟器搜索**——这两处不用大模型，
 因为要毫秒级、免费、确定。大模型只接低频判断：海克斯仲裁、结合实时数据推荐阵容、赛后复盘。
 
 ```bash
@@ -87,15 +89,20 @@ export JCC_AI_MODEL=deepseek-v4.1-flash
 .venv/bin/python -m jcc_agent ai augment "升级咯,珠光莲花,开摆" --context "4-2 68血"
 ```
 
-## 标定与回放工具
+## 装备合装、对手侦察与标定工具
 
 ```bash
-# 从校准截图直接裁切棋子头像到模板库（支持 unit__2.png 或子目录多模板）
+# 离线装备合成与上装规划 + 选秀散件优先级
+.venv/bin/python -m jcc_agent items --comp config/comp.current.json \
+  --have "女神之泪,女神之泪,无用大棒,拳套,巨人腰带,巨人腰带" --board "娑娜,蒙多医生"
+# 对手棋盘截屏侦察与针对站位搜索
+.venv/bin/python -m jcc_agent scout calibration/opp_shot.png --comp config/comp.current.json
+# 从校准截图直接裁切棋子/装备头像到模板库（支持 unit__2.png 或子目录多模板）
 .venv/bin/python -m jcc_agent crop-template calibration/shot1.png --slot shop_0 --name 娑娜
 # 离线查看回放摘要（不调用大模型）
 .venv/bin/python -m jcc_agent replay var/replay.jsonl
-# 低延迟原始帧抓取测速（跳过手机端 PNG 压缩，不兼容时自动回退）
-.venv/bin/python -m jcc_agent benchmark --frames 20 --raw
+# 指定低延迟取帧后端测速（auto / scrcpy / screenrecord / raw / screencap）
+.venv/bin/python -m jcc_agent benchmark --frames 30 --backend scrcpy
 ```
 
 ## 配置

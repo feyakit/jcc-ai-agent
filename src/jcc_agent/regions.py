@@ -50,9 +50,40 @@ DEFAULT_REGIONS: dict[str, Region] = {
     "board": Region(0.18, 0.12, 0.82, 0.62),
     **{f"bench_{i}": Region(0.16 + i * 0.075, 0.63, 0.23 + i * 0.075, 0.76)
        for i in range(9)},
+    **{f"item_{i}": Region(0.01 + (i % 2) * 0.045, 0.22 + (i // 2) * 0.09,
+                           0.05 + (i % 2) * 0.045, 0.30 + (i // 2) * 0.09)
+       for i in range(10)},
+    **{f"opponent_{i}": Region(0.92, 0.10 + i * 0.09, 0.99, 0.18 + i * 0.09)
+       for i in range(7)},
     "btn_level_up": Region(0.03, 0.74, 0.14, 0.88),
     "btn_refresh": Region(0.86, 0.74, 0.97, 0.88),
 }
+
+
+def board_cell_center_px(
+    frame: np.ndarray,
+    board: Region,
+    row: int,
+    col: int,
+    rows: int = 4,
+    cols: int = 7,
+) -> tuple[int, int]:
+    """Return pixel center (x, y) of a (row, col) hex cell within the board region."""
+    h, w = frame.shape[:2]
+    bx0 = max(0, min(w, int(round(board.x0 * w))))
+    bx1 = max(bx0, min(w, int(round(board.x1 * w))))
+    by0 = max(0, min(h, int(round(board.y0 * h))))
+    by1 = max(by0, min(h, int(round(board.y1 * h))))
+    bw, bh = max(1, bx1 - bx0), max(1, by1 - by0)
+
+    r = max(0, min(rows - 1, row))
+    c = max(0, min(cols - 1, col))
+    cell_w = bw / (cols + 0.5)
+    cell_h = bh / rows
+    offset = (0.5 * cell_w) if (r % 2) else 0.0
+    cx = bx0 + int(round((c + 0.5) * cell_w + offset))
+    cy = by0 + int(round((r + 0.5) * cell_h))
+    return max(0, min(w - 1, cx)), max(0, min(h - 1, cy))
 
 
 def load_regions(path: str | Path | None) -> dict[str, Region]:
@@ -69,4 +100,5 @@ def save_regions(regions: dict[str, Region], path: str | Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     raw = {k: [r.x0, r.y0, r.x1, r.y1] for k, r in regions.items()}
     out.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+
 
