@@ -25,6 +25,8 @@ ChatGPT Skydive（通用 GUI Agent 连手机实测第二名）。本项目走本
 | 简化战斗模拟 + 站位搜索 | ✅ 局部搜索排名候选站位 |
 | 执行器 | ✅ ADB 点击/拖拽，人手抖动，默认 dry-run |
 | 主循环 + 回放日志 | ✅ hint / custom 双模式，JSONL 记录 |
+| 金铲铲实时数据 | ✅ dataj.cc 阵容/装备/海克斯同步与缓存 |
+| LLM AI 教练（可选） | ✅ OpenAI 兼容接口，海克斯仲裁/阵容推荐/复盘 |
 | 真实对局标定 | ⏳ 待手机连机截图标定区域与模板 |
 | scrcpy 低延迟取帧 | ⏳ screencap 不够快时再上 |
 | 对手棋盘识别 | ⏳ Phase 3 |
@@ -59,6 +61,28 @@ Windows：`scripts/setup_windows.ps1`，命令把 `.venv/bin/` 换成 `.venv\Scr
 .venv/bin/python -m jcc_agent run --mode custom --replay var/replay.jsonl
 # 真执行：必须显式确认是自定义/人机研究对局
 .venv/bin/python -m jcc_agent run --mode custom --live --i-confirm-custom
+```
+
+## 金铲铲数据（dataj.cc 实时）
+
+```bash
+.venv/bin/python -m jcc_agent data sync        # 同步阵容/装备/海克斯到 var/jcc-data.json
+.venv/bin/python -m jcc_agent data list --top 10
+.venv/bin/python -m jcc_agent data use 琴女17   # 生成 config/comp.current.json 供决策引擎用
+```
+
+## AI 在哪（说清）
+
+每回合买牌/升人口/搜牌是**本地规则引擎**，站位是**模拟器搜索**——这两处不用大模型，
+因为要毫秒级、免费、确定。大模型只接低频判断：海克斯仲裁、结合实时数据推荐阵容、赛后复盘。
+
+```bash
+export JCC_AI_BASE_URL=https://wb.feyakit.dpdns.org/v1   # 或 DeepSeek/通义等 OpenAI 兼容接口
+export JCC_AI_API_KEY=你的Key
+export JCC_AI_MODEL=deepseek-v4.1-flash
+.venv/bin/python -m jcc_agent ai status
+.venv/bin/python -m jcc_agent ai recommend        # 结合 dataj 排行推荐阵容
+.venv/bin/python -m jcc_agent ai ask "4-1 该不该大搜？"
 ```
 
 ## 配置

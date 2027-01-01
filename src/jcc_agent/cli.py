@@ -123,6 +123,71 @@ def cmd_demo(_args) -> int:
     return 0
 
 
+def cmd_data(args) -> int:
+    from dataclasses import asdict
+
+    from . import data as jcc_data
+
+    if args.action == "sync":
+        d = jcc_data.sync()
+        print(f"synced {d['fetched_at']}: comps={len(d['comps'])} "
+              f"equips={len(d['equips'])} hexes={len(d['hexes'])}")
+        return 0
+    d = jcc_data.load_cache()
+    if d is None:
+        print("no cache; run: jcc-agent data sync")
+        return 1
+    if args.action == "list":
+        for c in jcc_data.rank_comps(d, args.top):
+            heroes = ",".join(h["heroName"] for h in c.get("heroes", []))
+            print(f"[{c.get('tier')}] {c['name']} avg={c.get('avgPlacement')} "
+                  f"top4={c.get('top4Rate')}% win={c.get('topRate')}% "
+                  f"samples={c.get('sampleCount')} heroes={heroes}")
+        return 0
+    if args.action == "use":
+        comps = jcc_data.rank_comps(d, 100)
+        match = next((c for c in comps if args.name in c["name"]), None)
+        if match is None:
+            print(f"comp not found: {args.name}")
+            return 1
+        cfg = jcc_data.comp_to_config(match, d)
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(asdict(cfg), ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        print(f"wrote {out}: {cfg.name} units={[u.name for u in cfg.units]}")
+        return 0
+    return 1
+
+
+def cmd_ai(args) -> int:
+    from . import ai
+    from . import data as jcc_data
+
+    try:
+        if args.action == "status":
+            print("configured" if ai.configured() else
+                  "not configured: set JCC_AI_BASE_URL / JCC_AI_API_KEY / JCC_AI_MODEL")
+            return 0
+        if args.action == "ask":
+            print(ai.chat(args.question))
+            return 0
+        if args.action == "recommend":
+            d = jcc_data.load_cache()
+            if d is None:
+                print("no data cache; run: jcc-agent data sync")
+                return 1
+            lines = [f"{c['name']} avg={c.get('avgPlacement')} "
+                     f"top4={c.get('top4Rate')}% win={c.get('topRate')}%"
+                     for c in jcc_data.rank_comps(d, 10)]
+            print(ai.recommend_comp("\n".join(lines), args.question))
+            return 0
+    except ai.AIUnavailable as e:
+        print(f"AI unavailable: {e}")
+        return 1
+    return 1
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="jcc-agent")
     p.add_argument("--serial", default=None, help="adb device serial")
@@ -164,6 +229,18 @@ def main(argv=None) -> int:
     r.set_defaults(fn=cmd_run)
 
     sub.add_parser("demo").set_defaults(fn=cmd_demo)
+
+    d = sub.add_parser("data")
+    d.add_argument("action", choices=["sync", "list", "use"])
+    d.add_argument("name", nargs="?", default="")
+    d.add_argument("--top", type=int, default=10)
+    d.add_argument("--out", default="config/comp.current.json")
+    d.set_defaults(fn=cmd_data)
+
+    a = sub.add_parser("ai")
+    a.add_argument("action", choices=["status", "ask", "recommend"])
+    a.add_argument("question", nargs="?", default="")
+    a.set_defaults(fn=cmd_ai)
 
     args = p.parse_args(argv)
     return args.fn(args)

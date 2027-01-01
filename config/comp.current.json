@@ -1,0 +1,118 @@
+{
+  "name": "琴女17",
+  "units": [
+    {
+      "name": "娑娜",
+      "cost": 5,
+      "role": "carry",
+      "core": true,
+      "target_star": 2,
+      "items": [
+        "蓝霸符",
+        "适应性头盔",
+        "珠光护手"
+      ]
+    },
+    {
+      "name": "蒙多医生",
+      "cost": 5,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": [
+        "振奋盔甲",
+        "狂徒铠甲",
+        "石像鬼石板甲"
+      ]
+    },
+    {
+      "name": "史密奇",
+      "cost": 5,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": [
+        "鬼索的狂暴之刃",
+        "泰坦的坚决",
+        "汲取剑"
+      ]
+    },
+    {
+      "name": "蔚",
+      "cost": 5,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    },
+    {
+      "name": "泽丽",
+      "cost": 5,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    },
+    {
+      "name": "努努和威朗普",
+      "cost": 5,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    },
+    {
+      "name": "蕾欧娜",
+      "cost": 4,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    },
+    {
+      "name": "加里奥",
+      "cost": 3,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    },
+    {
+      "name": "巴德",
+      "cost": 3,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    },
+    {
+      "name": "贾克斯",
+      "cost": 2,
+      "role": "flex",
+      "core": false,
+      "target_star": 2,
+      "items": []
+    }
+  ],
+  "level_plan": {
+    "2": [
+      4,
+      0
+    ],
+    "3": [
+      6,
+      20
+    ],
+    "4": [
+      8,
+      10
+    ],
+    "5": [
+      9,
+      0
+    ]
+  },
+  "roll_below_hp": 35,
+  "interest_cap": 50,
+  "augment_keywords": []
+}
