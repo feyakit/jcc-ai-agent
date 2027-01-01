@@ -1,4 +1,4 @@
-"""Command line entry: doctor / capture / benchmark / grid / watch."""
+"""Command line entry: doctor / capture / benchmark / grid / watch / run / data / ai / replay."""
 
 from __future__ import annotations
 
@@ -6,8 +6,6 @@ import argparse
 import json
 import time
 from pathlib import Path
-
-import cv2
 
 from . import capture as cap
 from .regions import load_regions
@@ -30,7 +28,9 @@ def cmd_doctor(_args) -> int:
 
 
 def cmd_capture(args) -> int:
-    frame = cap.screencap(args.serial)
+    import cv2
+
+    frame = cap.screencap(args.serial, raw=args.raw)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), frame)
@@ -39,12 +39,14 @@ def cmd_capture(args) -> int:
 
 
 def cmd_benchmark(args) -> int:
-    print(json.dumps(cap.benchmark(args.frames, args.serial), ensure_ascii=False))
+    print(json.dumps(cap.benchmark(args.frames, args.serial, raw=args.raw), ensure_ascii=False))
     return 0
 
 
 def cmd_grid(args) -> int:
     """Draw calibration regions over a screenshot for visual checking."""
+    import cv2
+
     frame = cv2.imread(args.image)
     if frame is None:
         print(f"cannot read {args.image}")
@@ -54,11 +56,33 @@ def cmd_grid(args) -> int:
     for name, r in regions.items():
         cv2.rectangle(frame, (int(r.x0 * w), int(r.y0 * h)),
                       (int(r.x1 * w), int(r.y1 * h)), (0, 255, 0), 2)
-        cv2.putText(frame, name, (int(r.x0 * w), int(r.y0 * h) - 4),
+        cv2.putText(frame, name, (int(r.x0 * w), max(16, int(r.y0 * h) - 4)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), frame)
     print(f"saved {out}")
+    return 0
+
+
+def cmd_crop_template(args) -> int:
+    """Crop a calibrated region from a screenshot into the template library."""
+    import cv2
+
+    from .recognition import extract_template
+
+    frame = cv2.imread(args.image)
+    if frame is None:
+        print(f"cannot read {args.image}")
+        return 1
+    regions = load_regions(args.regions)
+    region = regions.get(args.slot)
+    if region is None:
+        print(f"unknown region slot: {args.slot}")
+        return 1
+    out = Path(args.templates_dir) / f"{args.name}.png"
+    extract_template(frame, region, out)
+    print(f"saved template {out}")
     return 0
 
 
@@ -67,18 +91,24 @@ def cmd_watch(args) -> int:
     from . import ocr
 
     regions = load_regions(args.regions)
-    for i in range(args.rounds):
-        t0 = time.perf_counter()
-        frame = cap.screencap(args.serial)
-        state = GameState(
-            gold=ocr.read_int(regions["gold"].crop(frame)),
-            level=ocr.read_int(regions["level"].crop(frame)),
-            round_text=ocr.read_text(regions["round"].crop(frame)),
-        )
-        ms = (time.perf_counter() - t0) * 1000
-        print(f"[{i}] gold={state.gold} level={state.level} "
-              f"round={state.round_text!r} stage={state.stage} {ms:.0f}ms")
-        time.sleep(args.interval)
+    try:
+        for i in range(args.rounds):
+            t0 = time.perf_counter()
+            frame = cap.screencap(args.serial, raw=args.raw)
+            state = GameState(
+                gold=ocr.read_int(regions["gold"].crop(frame), min_val=0, max_val=999),
+                level=ocr.read_int(regions["level"].crop(frame), min_val=1, max_val=10),
+                hp=ocr.read_int(regions["hp"].crop(frame), min_val=0, max_val=100),
+                round_text=ocr.read_round(regions["round"].crop(frame)),
+            )
+            elapsed = time.perf_counter() - t0
+            print(f"[{i}] gold={state.gold} level={state.level} hp={state.hp} "
+                  f"round={state.round_text!r} stage={state.stage} {elapsed * 1000:.0f}ms")
+            sleep_for = max(0.0, args.interval - elapsed)
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+    except KeyboardInterrupt:
+        print("stopped by user")
     return 0
 
 
@@ -93,7 +123,8 @@ def cmd_run(args) -> int:
     return run(mode=args.mode, comp=load_comp(args.comp),
                regions=load_regions(args.regions), serial=args.serial,
                rounds=args.rounds, interval=args.interval, live=args.live,
-               replay_path=args.replay)
+               replay_path=args.replay, raw=args.raw,
+               templates_dir=args.templates_dir)
 
 
 def cmd_demo(_args) -> int:
@@ -117,9 +148,22 @@ def cmd_demo(_args) -> int:
             for i, u in enumerate(comp.units)]
     enemy = [SimUnit(f"enemy{i}", 1, 7 - (i // 3), 2 + i % 3,
                      hp=900, dps=70, attack_range=1) for i in range(5)]
+    t0 = time.perf_counter()
     best, score = search_positions(ours, enemy, iterations=500)
+    ms = (time.perf_counter() - t0) * 1000
     print("heuristic:", pos)
-    print("searched: ", best, "score", round(score, 3))
+    print("searched: ", best, "score", round(score, 3), f"({ms:.0f}ms)")
+    return 0
+
+
+def cmd_replay(args) -> int:
+    from . import ai
+
+    try:
+        print(ai.summarize_replay(args.path, max_events=args.events))
+    except FileNotFoundError as e:
+        print(f"FAIL: {e}")
+        return 1
     return 0
 
 
@@ -145,6 +189,9 @@ def cmd_data(args) -> int:
                   f"samples={c.get('sampleCount')} heroes={heroes}")
         return 0
     if args.action == "use":
+        if not args.name.strip():
+            print("specify a comp name substring, e.g.: jcc-agent data use 琴女17")
+            return 1
         comps = jcc_data.rank_comps(d, 100)
         match = next((c for c in comps if args.name in c["name"]), None)
         if match is None:
@@ -166,10 +213,16 @@ def cmd_ai(args) -> int:
 
     try:
         if args.action == "status":
-            print("configured" if ai.configured() else
-                  "not configured: set JCC_AI_BASE_URL / JCC_AI_API_KEY / JCC_AI_MODEL")
+            info = ai.config_summary()
+            if info["configured"]:
+                print(f"configured: model={info['model']} base_url={info['base_url']}")
+            else:
+                print("not configured: set JCC_AI_BASE_URL / JCC_AI_API_KEY / JCC_AI_MODEL")
             return 0
         if args.action == "ask":
+            if not args.question.strip():
+                print("provide a question, e.g.: jcc-agent ai ask '4-1 该不该大搜？'")
+                return 1
             print(ai.chat(args.question))
             return 0
         if args.action == "recommend":
@@ -182,7 +235,21 @@ def cmd_ai(args) -> int:
                      for c in jcc_data.rank_comps(d, 10)]
             print(ai.recommend_comp("\n".join(lines), args.question))
             return 0
-    except ai.AIUnavailable as e:
+        if args.action == "review":
+            if not args.question.strip():
+                print("provide a replay path, e.g.: jcc-agent ai review var/replay.jsonl")
+                return 1
+            summary = ai.summarize_replay(args.question)
+            print(ai.review_game(summary))
+            return 0
+        if args.action == "augment":
+            opts = [o.strip() for o in args.question.split(",") if o.strip()]
+            if len(opts) < 2:
+                print("provide comma-separated augments, e.g.: jcc-agent ai augment '升级咯,珠光莲花,开摆'")
+                return 1
+            print(ai.pick_augment(opts, args.context or "常规对局"))
+            return 0
+    except (ai.AIUnavailable, FileNotFoundError) as e:
         print(f"AI unavailable: {e}")
         return 1
     return 1
@@ -197,10 +264,12 @@ def main(argv=None) -> int:
 
     c = sub.add_parser("capture")
     c.add_argument("--out", default="calibration/shot.png")
+    c.add_argument("--raw", action="store_true", help="use raw ADB framebuffer capture")
     c.set_defaults(fn=cmd_capture)
 
     b = sub.add_parser("benchmark")
     b.add_argument("--frames", type=int, default=20)
+    b.add_argument("--raw", action="store_true", help="benchmark raw ADB framebuffer capture")
     b.set_defaults(fn=cmd_benchmark)
 
     g = sub.add_parser("grid")
@@ -209,18 +278,29 @@ def main(argv=None) -> int:
     g.add_argument("--out", default="calibration/grid.png")
     g.set_defaults(fn=cmd_grid)
 
+    ct = sub.add_parser("crop-template")
+    ct.add_argument("image", help="calibration screenshot path")
+    ct.add_argument("--slot", required=True, help="region name, e.g. shop_0")
+    ct.add_argument("--name", required=True, help="unit name (or unit__2 for variants)")
+    ct.add_argument("--regions", default="calibration/regions.json")
+    ct.add_argument("--templates-dir", default="calibration/templates")
+    ct.set_defaults(fn=cmd_crop_template)
+
     w = sub.add_parser("watch")
     w.add_argument("--regions", default="calibration/regions.json")
     w.add_argument("--rounds", type=int, default=10)
     w.add_argument("--interval", type=float, default=2.0)
+    w.add_argument("--raw", action="store_true")
     w.set_defaults(fn=cmd_watch)
 
     r = sub.add_parser("run")
     r.add_argument("--mode", choices=["hint", "custom"], default="hint")
     r.add_argument("--comp", default="config/comp.example.json")
     r.add_argument("--regions", default="calibration/regions.json")
+    r.add_argument("--templates-dir", default="calibration/templates")
     r.add_argument("--rounds", type=int, default=100)
     r.add_argument("--interval", type=float, default=2.0)
+    r.add_argument("--raw", action="store_true")
     r.add_argument("--live", action="store_true",
                    help="actually send taps (custom mode only)")
     r.add_argument("--i-confirm-custom", action="store_true",
@@ -230,6 +310,11 @@ def main(argv=None) -> int:
 
     sub.add_parser("demo").set_defaults(fn=cmd_demo)
 
+    rp = sub.add_parser("replay")
+    rp.add_argument("path", help="JSONL replay log path")
+    rp.add_argument("--events", type=int, default=25)
+    rp.set_defaults(fn=cmd_replay)
+
     d = sub.add_parser("data")
     d.add_argument("action", choices=["sync", "list", "use"])
     d.add_argument("name", nargs="?", default="")
@@ -238,8 +323,9 @@ def main(argv=None) -> int:
     d.set_defaults(fn=cmd_data)
 
     a = sub.add_parser("ai")
-    a.add_argument("action", choices=["status", "ask", "recommend"])
+    a.add_argument("action", choices=["status", "ask", "recommend", "review", "augment"])
     a.add_argument("question", nargs="?", default="")
+    a.add_argument("--context", default="", help="game context for augment arbitration")
     a.set_defaults(fn=cmd_ai)
 
     args = p.parse_args(argv)
@@ -248,3 +334,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

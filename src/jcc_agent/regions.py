@@ -23,11 +23,17 @@ class Region:
 
     def crop(self, frame: np.ndarray) -> np.ndarray:
         h, w = frame.shape[:2]
-        return frame[int(self.y0 * h):int(self.y1 * h), int(self.x0 * w):int(self.x1 * w)]
+        y0 = max(0, min(h, int(round(self.y0 * h))))
+        y1 = max(y0, min(h, int(round(self.y1 * h))))
+        x0 = max(0, min(w, int(round(self.x0 * w))))
+        x1 = max(x0, min(w, int(round(self.x1 * w))))
+        return frame[y0:y1, x0:x1]
 
     def center_px(self, frame: np.ndarray) -> tuple[int, int]:
         h, w = frame.shape[:2]
-        return int((self.x0 + self.x1) / 2 * w), int((self.y0 + self.y1) / 2 * h)
+        cx = max(0, min(w - 1, int(round((self.x0 + self.x1) / 2 * w))))
+        cy = max(0, min(h - 1, int(round((self.y0 + self.y1) / 2 * h))))
+        return cx, cy
 
 
 # Placeholder layout for landscape phone UI; calibrate before trusting.
@@ -50,12 +56,17 @@ DEFAULT_REGIONS: dict[str, Region] = {
 
 
 def load_regions(path: str | Path | None) -> dict[str, Region]:
+    regions = dict(DEFAULT_REGIONS)
     if path and Path(path).exists():
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        return {k: Region(*v) for k, v in raw.items()}
-    return dict(DEFAULT_REGIONS)
+        for k, v in raw.items():
+            regions[k] = Region(*v)
+    return regions
 
 
 def save_regions(regions: dict[str, Region], path: str | Path) -> None:
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
     raw = {k: [r.x0, r.y0, r.x1, r.y1] for k, r in regions.items()}
-    Path(path).write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    out.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+

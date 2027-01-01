@@ -81,20 +81,34 @@ export JCC_AI_BASE_URL=https://wb.feyakit.dpdns.org/v1   # 或 DeepSeek/通义�
 export JCC_AI_API_KEY=你的Key
 export JCC_AI_MODEL=deepseek-v4.1-flash
 .venv/bin/python -m jcc_agent ai status
-.venv/bin/python -m jcc_agent ai recommend        # 结合 dataj 排行推荐阵容
+.venv/bin/python -m jcc_agent ai recommend                  # 结合 dataj 排行推荐阵容
 .venv/bin/python -m jcc_agent ai ask "4-1 该不该大搜？"
+.venv/bin/python -m jcc_agent ai review var/replay.jsonl    # 复盘回放日志
+.venv/bin/python -m jcc_agent ai augment "升级咯,珠光莲花,开摆" --context "4-2 68血"
+```
+
+## 标定与回放工具
+
+```bash
+# 从校准截图直接裁切棋子头像到模板库（支持 unit__2.png 或子目录多模板）
+.venv/bin/python -m jcc_agent crop-template calibration/shot1.png --slot shop_0 --name 娑娜
+# 离线查看回放摘要（不调用大模型）
+.venv/bin/python -m jcc_agent replay var/replay.jsonl
+# 低延迟原始帧抓取测速（跳过手机端 PNG 压缩，不兼容时自动回退）
+.venv/bin/python -m jcc_agent benchmark --frames 20 --raw
 ```
 
 ## 配置
 
 - 阵容：`config/comp.example.json`（棋子、核心标记、升人口计划、海克斯关键词），改成你的阵容。
-- 识别区域：`calibration/regions.json`（没有则用内置占位值，必须按真实截图校准）。
-- 棋子模板：`calibration/templates/<棋子名>.png`，从截图裁头像。
+- 识别区域：`calibration/regions.json`（支持只写部分覆盖键，其余自动回退内置默认值）。
+- 棋子模板：`calibration/templates/<棋子名>.png`（或 `<棋子名>__2.png`、`<棋子名>/*.png` 多变体），从截图裁头像。
 
 标定步骤见 `docs/CALIBRATION.md`，架构见 `docs/ARCHITECTURE.md`，规划见 `docs/PLAN.md`。
 
 ## 测试
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m pytest tests -q
+.venv/bin/python -m pytest -q
 ```
+

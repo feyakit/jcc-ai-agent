@@ -32,8 +32,27 @@ def decide(state: GameState, comp: CompConfig) -> list[Action]:
     actions: list[Action] = []
     gold = state.gold or 0
     counts = owned_counts(state)
+    stage = state.stage or 2
+    target_level, gold_floor = comp.level_target_for_stage(stage)
+    desperate = state.hp is not None and state.hp <= comp.roll_below_hp
+    keep_floor = 0 if desperate else min(gold_floor, comp.interest_cap)
 
-    # 1. Buy core units and pairs that complete a star-up.
+    bench = list(state.bench)
+    free_bench = sum(1 for u in bench if u is None)
+
+    def _sell_non_comp_bench(reason: str) -> bool:
+        nonlocal free_bench, gold
+        for idx, bname in enumerate(bench):
+            if bname and bname not in comp.all_names:
+                bench[idx] = None
+                free_bench += 1
+                gold += 1
+                actions.append(Action("sell", idx, f"sell {bname}: {reason}"))
+                return True
+        return False
+
+    # 1. Prioritize shop buys: star-up completions > core units > non-core comp units.
+    candidates: list[tuple[int, int, str]] = []
     for i, name in enumerate(state.shop):
         if not name:
             continue
@@ -41,28 +60,68 @@ def decide(state: GameState, comp: CompConfig) -> list[Action]:
         if plan is None:
             continue
         have = counts.get(name, 0)
+        if have >= plan.target_copies:
+            continue
         completes = have % 3 == 2
-        if (plan.core or completes) and gold >= plan.cost:
-            actions.append(Action("buy", i,
-                                  f"{name} core={plan.core} owned={have}"))
-            gold -= plan.cost
-            counts[name] = have + 1
+        if completes:
+            prio = 3
+        elif plan.core:
+            prio = 2
+        else:
+            prio = 1
+        candidates.append((prio, i, name))
 
-    # 2. Level according to stage plan, respecting interest unless desperate.
-    stage = str(state.stage or 2)
-    target_level, gold_floor = comp.level_plan.get(stage, [8, 10])
-    desperate = state.hp is not None and state.hp <= comp.roll_below_hp
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+
+    for prio, i, name in candidates:
+        plan = comp.unit(name)
+        if plan is None:
+            continue
+        have = counts.get(name, 0)
+        if have >= plan.target_copies:
+            continue
+        completes = have % 3 == 2
+        if gold < plan.cost:
+            continue
+
+        # Non-core units after the first copy respect the economy floor unless completing a star.
+        if prio == 1 and have > 0 and not desperate and (gold - plan.cost) < keep_floor:
+            continue
+
+        if not completes and free_bench <= 0:
+            if prio >= 2 or have == 0:
+                if not _sell_non_comp_bench(f"make room for {name}"):
+                    continue
+            else:
+                continue
+
+        actions.append(Action("buy", i, f"{name} core={plan.core} owned={have}"))
+        gold -= plan.cost
+        counts[name] = have + 1
+        if completes:
+            # 3 copies merge into 1 upgraded unit, freeing 1 bench slot.
+            free_bench += 1
+        else:
+            free_bench = max(0, free_bench - 1)
+
+    # 2. Sell an unneeded bench unit when 1 gold shy of an interest breakpoint.
+    if not desperate and 0 < gold < comp.interest_cap and gold % 10 == 9:
+        _sell_non_comp_bench(f"hit {(gold + 1) // 10 * 10}g interest")
+
+    # 3. Level according to stage plan, respecting interest unless desperate.
     if state.level is not None and state.level < target_level:
-        keep = 0 if desperate else min(gold_floor, comp.interest_cap)
-        if gold - 4 >= keep or desperate:
+        if gold >= 4 and (desperate or gold - 4 >= keep_floor):
             actions.append(Action("level_up", None,
                                   f"stage {stage} target lv{target_level}"))
             gold -= 4
 
-    # 3. Roll only when desperate or rich and core units missing.
-    missing_core = [n for n in comp.core_names if counts.get(n, 0) == 0]
+    # 4. Roll when desperate, slow-rolling at target level above interest cap, or rich & missing core.
+    missing_core = sorted(n for n in comp.core_names if counts.get(n, 0) == 0)
+    at_target_lv = state.level is not None and state.level >= target_level
     if desperate and gold >= 2:
         actions.append(Action("refresh", None, f"hp={state.hp} desperate roll"))
+    elif missing_core and at_target_lv and (gold - 2) >= comp.interest_cap:
+        actions.append(Action("refresh", None, f"slow-roll missing {missing_core}"))
     elif missing_core and gold > comp.interest_cap + 10:
         actions.append(Action("refresh", None, f"missing {missing_core}"))
 
@@ -71,12 +130,31 @@ def decide(state: GameState, comp: CompConfig) -> list[Action]:
     return actions
 
 
-def score_augments(options: list[str], comp: CompConfig) -> int:
-    """Pick augment index by keyword match against comp preferences."""
-    best_i, best_score = 0, -1
+def score_augments(
+    options: list[str],
+    comp: CompConfig,
+    data: dict | None = None,
+    round_label: str | None = None,
+) -> int:
+    """Pick augment index by combining optional dataj stats with comp keyword/unit match."""
+    if not options:
+        return -1
+
+    data_scores: dict[str, float] = {}
+    if data:
+        from .data import augment_scores
+        data_scores = augment_scores(data, round_label)
+
+    best_i, best_score = 0, float("-inf")
     for i, text in enumerate(options):
-        score = sum(1 for kw in comp.augment_keywords if kw in text)
-        score += sum(2 for name in comp.all_names if name in text)
+        kw_score = sum(1.0 for kw in comp.augment_keywords if kw in text)
+        unit_score = sum(2.0 for name in comp.all_names if name in text)
+        if data_scores:
+            base = data_scores.get(text.strip(), 0.0)
+            score = base + 0.35 * kw_score + 0.7 * unit_score
+        else:
+            score = kw_score + unit_score
         if score > best_score:
             best_i, best_score = i, score
     return best_i
+
