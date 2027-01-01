@@ -82,6 +82,47 @@ def cmd_watch(args) -> int:
     return 0
 
 
+def cmd_run(args) -> int:
+    from .config import load_comp
+    from .orchestrator import run
+
+    if args.mode == "custom" and args.live and not args.i_confirm_custom:
+        print("refusing live execution without --i-confirm-custom "
+              "(custom / vs-AI research games only)")
+        return 2
+    return run(mode=args.mode, comp=load_comp(args.comp),
+               regions=load_regions(args.regions), serial=args.serial,
+               rounds=args.rounds, interval=args.interval, live=args.live,
+               replay_path=args.replay)
+
+
+def cmd_demo(_args) -> int:
+    """Offline demo: decision + positioning search on synthetic state."""
+    from .config import load_comp
+    from .decision import decide
+    from .positioning import heuristic_positions, search_positions
+    from .simulator import SimUnit
+
+    comp = load_comp("config/comp.example.json")
+    state = GameState(gold=52, level=7, hp=68, round_text="4-1",
+                      shop=["示例主C", None, "示例主坦", None, None],
+                      bench=["示例副C", "示例副C"] + [None] * 7)
+    print("decisions:", [(a.kind, a.slot, a.reason) for a in decide(state, comp)])
+    roles = [u.role for u in comp.units]
+    pos = heuristic_positions(roles)
+    ours = [SimUnit(u.name, 0, pos[i][0], pos[i][1],
+                    hp=1800 if u.role == "tank" else 900,
+                    dps=60 if u.role == "tank" else 160,
+                    attack_range=1 if u.role in ("tank", "flex") else 4)
+            for i, u in enumerate(comp.units)]
+    enemy = [SimUnit(f"enemy{i}", 1, 7 - (i // 3), 2 + i % 3,
+                     hp=900, dps=70, attack_range=1) for i in range(5)]
+    best, score = search_positions(ours, enemy, iterations=500)
+    print("heuristic:", pos)
+    print("searched: ", best, "score", round(score, 3))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="jcc-agent")
     p.add_argument("--serial", default=None, help="adb device serial")
@@ -108,6 +149,21 @@ def main(argv=None) -> int:
     w.add_argument("--rounds", type=int, default=10)
     w.add_argument("--interval", type=float, default=2.0)
     w.set_defaults(fn=cmd_watch)
+
+    r = sub.add_parser("run")
+    r.add_argument("--mode", choices=["hint", "custom"], default="hint")
+    r.add_argument("--comp", default="config/comp.example.json")
+    r.add_argument("--regions", default="calibration/regions.json")
+    r.add_argument("--rounds", type=int, default=100)
+    r.add_argument("--interval", type=float, default=2.0)
+    r.add_argument("--live", action="store_true",
+                   help="actually send taps (custom mode only)")
+    r.add_argument("--i-confirm-custom", action="store_true",
+                   help="confirm this is a custom / vs-AI research game")
+    r.add_argument("--replay", default=None, help="JSONL replay log path")
+    r.set_defaults(fn=cmd_run)
+
+    sub.add_parser("demo").set_defaults(fn=cmd_demo)
 
     args = p.parse_args(argv)
     return args.fn(args)

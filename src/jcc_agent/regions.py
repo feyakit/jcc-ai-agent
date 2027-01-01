@@ -41,6 +41,9 @@ DEFAULT_REGIONS: dict[str, Region] = {
     "shop_2": Region(0.46, 0.78, 0.58, 0.98),
     "shop_3": Region(0.59, 0.78, 0.71, 0.98),
     "shop_4": Region(0.72, 0.78, 0.84, 0.98),
+    "board": Region(0.18, 0.12, 0.82, 0.62),
+    **{f"bench_{i}": Region(0.16 + i * 0.075, 0.63, 0.23 + i * 0.075, 0.76)
+       for i in range(9)},
     "btn_level_up": Region(0.03, 0.74, 0.14, 0.88),
     "btn_refresh": Region(0.86, 0.74, 0.97, 0.88),
 }

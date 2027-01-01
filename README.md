@@ -1,55 +1,76 @@
 # jcc-ai-agent
 
-AI 玩《金铲铲之战》研究项目：手机投屏/ADB 取帧 → 本地识别 → 决策引擎 → 操作执行。
+AI 玩《金铲铲之战》研究项目：手机画面 → 本地识别 → 决策引擎 → 站位搜索 → 操作执行。
 
-## 边界
+灵感来源：AlphaJCC（20M 参数模型 + 站位暴力搜索登顶国服，作者拒开源）与
+ChatGPT Skydive（通用 GUI Agent 连手机实测第二名）。本项目走本地识别 +
+规则决策 + 简化模拟搜索路线，验证这条链路能做到什么程度。
 
-- 全自动模式仅用于人机、自定义对局与技术研究验证。
-- 排位对局只使用提示模式（电脑识别提醒、玩家自己操作）。
-- 不读取游戏内存、不注入、不抓包；只处理屏幕画面。
+## 边界（先说清）
 
-## 路线
+- 全自动模式仅用于**人机、自定义对局与技术研究**；排位只用提示模式（电脑提醒、玩家自己操作）。
+- 不读取游戏内存、不注入、不抓包，只处理屏幕画面。
+- 全自动上排位等于外挂，官方已表态严打，账号必封——不要这么用。
 
-1. **Phase 1 识别验证**：ADB 取帧测速、截图存档、区域标定、OCR 读金币/等级/回合。
-2. **Phase 2 决策引擎**：单阵容规则状态机（升人口/搜牌停手/装备/海克斯），低频决策可接云端大模型。
-3. **Phase 3 站位优化**：启发式站位 → 简化战斗模拟 + 候选站位搜索。
+## 功能现状
 
-背景与可行性分析见 `docs/PLAN.md`。
+| 模块 | 状态 |
+|---|---|
+| ADB 取帧 + 测速 | ✅ `capture` / `benchmark` |
+| 区域标定工具 | ✅ `grid` 画框核对，归一化坐标 |
+| OCR 读金币/等级/回合 | ✅ RapidOCR，`watch` 循环验证 |
+| 商店/备战席棋子识别 | ✅ 模板匹配，模板库自建 |
+| 单阵容决策引擎 | ✅ 买核心/凑星/阶段升人口/绝境搜牌/海克斯评分 |
+| 启发式站位 | ✅ 主坦前排、主C后角、辅助中排 |
+| 简化战斗模拟 + 站位搜索 | ✅ 局部搜索排名候选站位 |
+| 执行器 | ✅ ADB 点击/拖拽，人手抖动，默认 dry-run |
+| 主循环 + 回放日志 | ✅ hint / custom 双模式，JSONL 记录 |
+| 真实对局标定 | ⏳ 待手机连机截图标定区域与模板 |
+| scrcpy 低延迟取帧 | ⏳ screencap 不够快时再上 |
+| 对手棋盘识别 | ⏳ Phase 3 |
 
 ## 快速开始（macOS）
 
 ```bash
 brew install android-platform-tools   # 提供 adb
-bash scripts/setup_macos.sh
+git clone https://github.com/feyakit/jcc-ai-agent.git
+cd jcc-ai-agent
+bash scripts/setup_macos.sh           # 建 venv、装依赖、跑 doctor
+```
+
+手机开 USB 调试连 Mac（弹窗点允许；Oppo 需选“传输文件”），然后：
+
+```bash
+.venv/bin/python -m jcc_agent doctor                       # 环境检查
+.venv/bin/python -m jcc_agent benchmark --frames 20        # 取帧速度
 .venv/bin/python -m jcc_agent capture --out calibration/shot1.png
-.venv/bin/python -m jcc_agent benchmark --frames 20
+.venv/bin/python -m jcc_agent grid calibration/shot1.png   # 核对识别区域
+.venv/bin/python -m jcc_agent watch --rounds 10            # OCR 读数验证
+.venv/bin/python -m jcc_agent demo                         # 离线演示决策+站位搜索
+.venv/bin/python -m jcc_agent run --mode hint              # 提示模式
 ```
 
-## 快速开始（Windows）
+Windows：`scripts/setup_windows.ps1`，命令把 `.venv/bin/` 换成 `.venv\Scripts\`。
 
-```powershell
-# 1. 手机开启 USB 调试，USB 连接电脑，确认 adb 能看到设备
-adb devices
+## 全自动（仅人机/自定义）
 
-# 2. 安装依赖
-py -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-
-# 3. 环境检查
-.venv\Scripts\python -m jcc_agent doctor
-
-# 4. 截一张图存档（打一局人机时多截几张，用于标定）
-.venv\Scripts\python -m jcc_agent capture --out calibration/shot1.png
-
-# 5. 取帧测速
-.venv\Scripts\python -m jcc_agent benchmark --frames 20
+```bash
+# dry-run：只记录动作不真点
+.venv/bin/python -m jcc_agent run --mode custom --replay var/replay.jsonl
+# 真执行：必须显式确认是自定义/人机研究对局
+.venv/bin/python -m jcc_agent run --mode custom --live --i-confirm-custom
 ```
 
-运行前把 `src` 加入 `PYTHONPATH`，或执行 `pip install -e .`。
+## 配置
 
-## 目录
+- 阵容：`config/comp.example.json`（棋子、核心标记、升人口计划、海克斯关键词），改成你的阵容。
+- 识别区域：`calibration/regions.json`（没有则用内置占位值，必须按真实截图校准）。
+- 棋子模板：`calibration/templates/<棋子名>.png`，从截图裁头像。
 
-- `src/jcc_agent/` 核心代码（取帧、标定、OCR、状态、决策、执行器）
-- `calibration/` 标定截图与区域配置
-- `docs/PLAN.md` 项目计划与架构
-- `tests/` 单元测试
+标定步骤见 `docs/CALIBRATION.md`，架构见 `docs/ARCHITECTURE.md`，规划见 `docs/PLAN.md`。
+
+## 测试
+
+```bash
+PYTHONPATH=src .venv/bin/python -m pytest tests -q
+```
